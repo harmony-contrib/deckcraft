@@ -223,6 +223,8 @@ pub fn font_definitions(extra: &[std::sync::Arc<deckcraft_fonts::FontFace>]) -> 
             }
         }
     }
+    #[cfg(target_env = "ohos")]
+    add_fallback_faces(&mut defs, crate::uifonts::ohos_fonts());
     add_fallback_faces(&mut defs, extra);
     // The Japanese interface face (the first one when Inter isn't embedded) hints its en and em
     // dashes, bars thinner than a pixel, down to nothing, so they drew as gaps in interface text;

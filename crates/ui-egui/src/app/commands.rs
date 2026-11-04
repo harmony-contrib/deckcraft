@@ -1,6 +1,9 @@
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use super::updates_ui;
-use super::{SlideApp, UI_COMMANDS, Value, ViewMode, backstage, dialogs, doc_window, json, media, qat, theme};
+use super::{SlideApp, UI_COMMANDS, Value, ViewMode, backstage, dialogs, json, media, qat, theme};
+
+#[cfg(not(target_env = "ohos"))]
+use crate::doc_window;
 
 fn grid_options_touched(p: &Value) -> bool {
     ["spacing", "snap", "smartGuides", "gridlines", "guides"].iter().any(|k| p.get(*k).is_some())
@@ -155,7 +158,10 @@ impl SlideApp {
                 self.restyle = true;
             }
             "view.grayscale" => self.ui.grayscale = self.flag(p, self.ui.grayscale),
+            #[cfg(not(target_env = "ohos"))]
             "view.newWindow" => return doc_window::command(self, p),
+            #[cfg(target_env = "ohos")]
+            "view.newWindow" => return Err("additional document windows are unavailable on OpenHarmony".into()),
             "show.start" => {
                 if let Some(name) = p.get("custom").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                     self.start_custom_show(name, false);
@@ -164,6 +170,9 @@ impl SlideApp {
                     self.start_show(from, false);
                 }
             }
+            #[cfg(target_env = "ohos")]
+            "show.presenter" => return Err("a separate presenter window is unavailable on OpenHarmony".into()),
+            #[cfg(not(target_env = "ohos"))]
             "show.presenter" => {
                 self.ui.presenter_view = self.flag(p, self.ui.presenter_view);
                 // The browser build has one viewport: presenter view is drawn inside the page.
@@ -222,8 +231,10 @@ impl SlideApp {
             }
             "app.about" => self.dialog = Some(dialogs::Dialog::new("about")),
             "app.checkUpdates" => {
-                #[cfg(not(target_arch = "wasm32"))]
+                #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
                 updates_ui::request_check(self);
+                #[cfg(target_env = "ohos")]
+                return Err("install OpenHarmony updates through your app distributor".into());
                 #[cfg(target_arch = "wasm32")]
                 return Err("updates are handled by the browser: reload the page".into());
             }

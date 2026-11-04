@@ -396,6 +396,8 @@ impl SlideApp {
         let owner = target.map(|t| t.owner);
         let accepted =
             matches!(e, egui::ImeEvent::Commit(_) | egui::ImeEvent::DeleteSurrounding { .. } | egui::ImeEvent::DeleteSurroundingBytes { .. });
+        #[cfg(target_env = "ohos")]
+        let accepted = accepted || matches!(e, egui::ImeEvent::Selection { .. } | egui::ImeEvent::DeleteSurroundingUtf16 { .. });
         if self.reject_stale_ime_event(ctx, e, owner) {
             return;
         }
@@ -483,6 +485,10 @@ impl SlideApp {
     /// Apply the document mutation an IME event asks for, before any receipt or tracker state.
     fn apply_ime_event(&mut self, e: &egui::ImeEvent) -> deckcraft_engine::Result<Value> {
         match e {
+            #[cfg(target_env = "ohos")]
+            egui::ImeEvent::Selection { start, end } => self.select_ime_utf16(*start, *end),
+            #[cfg(target_env = "ohos")]
+            egui::ImeEvent::DeleteSurroundingUtf16 { before, after } => self.delete_ime_utf16(*before, *after),
             egui::ImeEvent::Preedit { text, active_range_chars } => {
                 self.session.compose_text(text, active_range_chars.as_ref().map(|r| (r.start, r.end)))
             }

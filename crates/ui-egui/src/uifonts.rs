@@ -22,6 +22,36 @@ const MAX_FACE_BYTES: usize = 128 << 20;
 /// `faces` unbounded; three full-size CJK collections are enough for the supported scripts.
 const MAX_AGGREGATE_BYTES: usize = 3 * MAX_FACE_BYTES;
 
+/// Fixed system faces for OpenHarmony, loaded once and validated by the font database.
+/// Each read is capped, and absent fonts leave the existing fallbacks in place.
+#[cfg(target_env = "ohos")]
+pub(crate) fn ohos_fonts() -> &'static [Arc<FontFace>] {
+    static FACES: std::sync::OnceLock<Vec<Arc<FontFace>>> = std::sync::OnceLock::new();
+    FACES.get_or_init(|| {
+        use std::io::Read as _;
+        const LIMIT: u64 = 40 << 20;
+        let db = FontDb::global();
+        let mut faces = Vec::new();
+        for (family, path) in [
+            ("HarmonyOS Sans SC", "/system/fonts/HarmonyOS_Sans_SC.ttf"),
+            ("HarmonyOS Sans TC", "/system/fonts/HarmonyOS_Sans_TC.ttf"),
+            ("HarmonyOS Sans", "/system/fonts/HarmonyOS_Sans.ttf"),
+        ] {
+            let Ok(file) = std::fs::File::open(path) else { continue };
+            let mut bytes = Vec::new();
+            if file.take(LIMIT + 1).read_to_end(&mut bytes).is_err() || bytes.is_empty() || bytes.len() as u64 > LIMIT {
+                continue;
+            }
+            db.add_font(bytes);
+            let face = db.face(family, "Regular");
+            if face.family == family && accepts_face(face.data().len(), face.is_color()) {
+                faces.push(face);
+            }
+        }
+        faces
+    })
+}
+
 fn accepts_face(byte_len: usize, color: bool) -> bool {
     !color && byte_len <= MAX_FACE_BYTES
 }

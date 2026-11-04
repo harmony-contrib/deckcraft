@@ -4,6 +4,14 @@ impl SlideApp {
     /// Style, fonts and zoom setup. Runs in a real UI pass, not from `run_logic`, because
     /// `set_fonts`/`set_visuals` only take effect for the pass that lays out the UI.
     pub(super) fn ui_setup(&mut self, ctx: &egui::Context) -> bool {
+        if self.services.branding.is_some() {
+            let title = self.window_title();
+            let key = egui::Id::unique("host-window-title");
+            if ctx.data(|data| data.get_temp::<String>(key)).as_ref() != Some(&title) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+                ctx.data_mut(|data| data.insert_temp(key, title));
+            }
+        }
         let scale = self.ui.ui_scale.clamp(0.5, 3.0);
         if (ctx.zoom_factor() - scale).abs() > 1e-3 {
             ctx.set_zoom_factor(scale);

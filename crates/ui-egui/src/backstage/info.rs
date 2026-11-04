@@ -200,11 +200,11 @@ pub(super) fn about(app: &mut SlideApp, ui: &mut Ui) {
             heading(ui, "Product Information");
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
-                crate::dialogs::paint_logo(ui.painter(), r);
-                ui.label(RichText::new("DeckCraft").font(theme::bold(24.0)).color(t.text));
+                crate::branding::paint_logo(ui, r, app.services.branding);
+                ui.label(RichText::new(app.display_name()).font(theme::bold(24.0)).color(t.text));
             });
             dim(ui, &crate::dialogs::version_line());
-            dim(ui, "Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.");
+            dim(ui, app.services.branding.map_or("Open source under MIT OR Apache-2.0. Not affiliated with Microsoft.", |brand| brand.attribution));
             ui.add_space(14.0);
             if task(ui, Icon::Help, "Credits", "Credits", "The people and models who built DeckCraft.", true) {
                 let _ = app.run("app.about", json!({}));

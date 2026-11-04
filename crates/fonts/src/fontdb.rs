@@ -410,6 +410,12 @@ fn has_color_tables(data: &[u8], index: u32) -> bool {
 /// Families tried (when installed) for characters the loaded fonts lack: CJK, symbols, emoji.
 #[cfg(not(target_arch = "wasm32"))]
 const SYSTEM_FALLBACKS: &[&str] = &[
+    #[cfg(target_env = "ohos")]
+    "HarmonyOS Sans SC",
+    #[cfg(target_env = "ohos")]
+    "HarmonyOS Sans TC",
+    #[cfg(target_env = "ohos")]
+    "HarmonyOS Sans",
     "Helvetica Neue",
     "Arial",
     "Segoe UI",
@@ -630,6 +636,8 @@ pub fn system_font_dirs() -> Vec<std::path::PathBuf> {
             dirs.push(l.join("Microsoft\\FontCache\\4\\CloudFonts"));
         }
     } else {
+        #[cfg(target_env = "ohos")]
+        dirs.push("/system/fonts".into());
         dirs.extend(["/usr/share/fonts", "/usr/local/share/fonts"].map(Into::into));
         if let Some(h) = &home {
             dirs.push(h.join(".fonts"));

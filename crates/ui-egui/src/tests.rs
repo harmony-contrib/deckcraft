@@ -502,6 +502,7 @@ fn home_needs_an_open_presentation() {
 /// View › New Window is a second window on the open presentation. Its slide is its own;
 /// the editor's selection stays where it was. Closing the window leaves the document open.
 #[test]
+#[cfg(not(target_env = "ohos"))]
 fn new_window_shows_the_same_document_on_its_own_slide() {
     let mut app = SlideApp::new(Session::with_new(), Services::default());
     app.session.execute("slide.new", &json!({})).unwrap();

@@ -8,6 +8,11 @@ description = "DeckCraft egui frontend (PowerPoint-style UI); swappable — noth
 [lints]
 workspace = true
 
+[features]
+default = ["upstream-branding"]
+# Embedding hosts can omit the upstream logo artwork.
+upstream-branding = []
+
 [dependencies]
 deckcraft-geom = { workspace = true }
 deckcraft-color = { workspace = true }
@@ -25,7 +30,7 @@ serde_json = { workspace = true }
 log = { workspace = true }
 web-time = { workspace = true }
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))'.dependencies]
 craft-update = { workspace = true }
 
 [dev-dependencies]

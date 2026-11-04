@@ -8,18 +8,25 @@
 
 /// DeckCraft as craft-update knows it, with its 128 px icon and accent colour: the update
 /// prompt shows both, and an AppImage's menu entry gets the icon.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub const UPDATE_APP: craft_update::app::App = craft_update::app::App {
+    #[cfg(feature = "upstream-branding")]
     icon_png: Some(include_bytes!("../../../assets/app-icon/hicolor/128x128/apps/ai.storyteller.deckcraft.png")),
+    #[cfg(not(feature = "upstream-branding"))]
+    icon_png: None,
     accent: Some([0xf0, 0x7a, 0x1e]),
     ..craft_update::suite::DECKCRAFT
 };
+
+mod branding;
+pub use branding::Branding;
 
 pub mod backstage;
 pub mod canvas;
 pub mod capture;
 pub mod control;
 pub mod dialogs;
+#[cfg(not(target_env = "ohos"))]
 pub mod doc_window;
 pub mod eyedropper;
 pub mod icons;
@@ -62,7 +69,7 @@ use canvas::preview;
 pub use canvas::squiggles;
 pub use clock::{monotonic_secs, now_ms};
 pub use dialogs::credits;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use dialogs::updates_ui;
 pub use ime_hooks::install_ime_pass_hooks;
 pub use panels as panes;
@@ -295,7 +302,7 @@ pub struct SlideApp {
     pub backstage: Option<backstage::Backstage>,
     pending_urls: Vec<String>,
     print_previews: app::files::PrintPreviews,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     updates_rt: updates_ui::Runtime,
     /// Text for the system clipboard from a Copy or Cut command, handed over on the next frame.
     pending_copy: Option<String>,
@@ -319,6 +326,7 @@ pub struct SlideApp {
     /// Arrange ▸ Align: Align to Slide (`true`) or Align Selected Objects, ticked for that selection.
     pub(crate) align_to: Option<(Vec<deckcraft_model::ShapeId>, bool)>,
     /// View › New Window: a second window on one presentation. `None` when it is closed.
+    #[cfg(not(target_env = "ohos"))]
     pub doc_window: Option<doc_window::DocWindow>,
     /// Slide Sorter: folded sections, inline rename, dragging a whole section.
     pub sorter: sorter::State,

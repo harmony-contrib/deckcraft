@@ -2,13 +2,16 @@ use super::clock::{monotonic_secs, now_ms};
 use super::ime_hooks::ime_in_ui_pass_key;
 use super::services::{InboxEvent, Services};
 use super::state::{FilePlace, FilePurpose, ImeDescriptorKey, ImeDestination, ImeTerminalStamp, LocatedPlace, RECENT_MAX, UiState, ViewMode};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
 use super::updates_ui;
 use super::{
     AnimPreview, ControlRequest, FileTarget, HashMap, ImeCancelled, ImeComposition, ImeResetPhase, ImeTerminalPending, InputTarget, Mods,
-    PendingFile, Perf, Receiver, Session, SlideApp, Target, UI_COMMANDS, UiRequest, Value, backstage, canvas, capture, dialogs, doc_window,
-    eyedropper, json, media, menus, notes, panes, preview, qat, ribbon, selpane, show, sorter, status, textures, theme, thumbs, toast, uifonts,
+    PendingFile, Perf, Receiver, Session, SlideApp, Target, UI_COMMANDS, UiRequest, Value, backstage, canvas, capture, dialogs, eyedropper, json,
+    media, menus, notes, panes, preview, qat, ribbon, selpane, show, sorter, status, textures, theme, thumbs, toast, uifonts,
 };
+
+#[cfg(not(target_env = "ohos"))]
+use super::doc_window;
 
 mod clipboard;
 mod commands;
@@ -16,6 +19,8 @@ mod control;
 pub(crate) mod files;
 mod frame;
 mod ime;
+#[cfg(any(target_env = "ohos", test))]
+mod ime_ohos;
 mod input;
 mod keys;
 mod playback;
@@ -83,7 +88,7 @@ impl SlideApp {
             backstage: None,
             pending_urls: vec![],
             print_previews: files::PrintPreviews::default(),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             updates_rt: updates_ui::Runtime::default(),
             pending_copy: None,
             capture: capture::Capture::default(),
@@ -98,6 +103,7 @@ impl SlideApp {
             thumb_drag: None,
             selpane: selpane::State::default(),
             align_to: None,
+            #[cfg(not(target_env = "ohos"))]
             doc_window: None,
             sorter: sorter::State::default(),
             slides_focused: false,
@@ -131,7 +137,7 @@ impl SlideApp {
 
     /// Turn on the automatic check for a newer release at start-up (desktop shell only; tests and
     /// the web build never touch the network on their own).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     pub fn enable_update_checks(&mut self) {
         updates_ui::enable(self);
     }
@@ -220,7 +226,7 @@ impl SlideApp {
         if !self.synthetic_batch_is_live(ctx) {
             self.drain_control(ctx);
             self.poll_opening();
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             updates_ui::tick(self, ctx);
             // Inbox results are host file bytes and do not need fonts or a painted frame. A
             // window that starts hidden must still apply a file picked before its first UI pass.
@@ -299,6 +305,7 @@ impl SlideApp {
         if self.show.is_some() {
             self.anim_preview = None;
             show::ui(self, ui);
+            #[cfg(not(target_env = "ohos"))]
             doc_window::show(self, &ctx);
             self.perf.frame_ms = now_ms() - t0;
             self.ui_end(&ctx);
@@ -349,7 +356,7 @@ impl SlideApp {
         toast::note_missing_fonts(self);
         toast::show(self, &ctx);
         dialogs::show(self, &ctx);
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
         updates_ui::show(self, &ctx);
         menus::palette(self, &ctx);
         for url in std::mem::take(&mut self.pending_urls) {
@@ -359,6 +366,7 @@ impl SlideApp {
             ctx.copy_text(t);
         }
         self.drain_requests();
+        #[cfg(not(target_env = "ohos"))]
         doc_window::show(self, &ctx);
         self.perf.frame_ms = now_ms() - t0;
         self.ui_end(&ctx);
