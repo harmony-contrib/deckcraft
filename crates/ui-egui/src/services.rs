@@ -1,77 +1,32 @@
-use std::sync::mpsc::Receiver;
+/// A chosen path, cancellation, or a host picker error.
+pub type SaveDialogAnswer = Result<Option<String>, String>;
+/// Starts a host picker and returns immediately. The window polls its answer in the logic pass.
+pub type SaveDialogFn = Box<dyn FnMut(&str) -> std::sync::mpsc::Receiver<SaveDialogAnswer>>;
 
-pub type ReadFn = Box<dyn Fn(&str) -> Result<Vec<u8>, String>>;
-
-pub type WriteFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
-
+/// Reads a host path. Background open jobs can call this from a worker thread.
+pub type ReadFn = Box<dyn Fn(&str) -> Result<Vec<u8>, String> + Send + Sync>;
+/// Writes to a host path. The embedded file service serializes calls to the writer.
+pub type WriteFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String> + Send>;
+/// A synchronous host path picker.
 pub type PickFn = Box<dyn FnMut(&str) -> Option<String>>;
 
-/// Answer delivered by an asynchronous host save dialog: chosen path (`Some`), cancel (`None`),
-/// or an error message (`Err`).
-pub type SaveDialogAnswer = Result<Option<String>, String>;
-
-/// Asynchronous save dialog (`suggested` filename -> receiver polled once per frame).
-pub type SaveDialogFn = Box<dyn FnMut(&str) -> Receiver<SaveDialogAnswer>>;
-
-/// `(purpose, request id)`. The host shows a picker and later pushes an [`InboxEvent`]
-/// carrying that same id. Completing a cancelled or unknown id does nothing: the file is
-/// not applied to whichever document happens to be active.
-pub type OpenAsyncFn = Box<dyn FnMut(&str, u64)>;
-
-pub type DownloadFn = Box<dyn FnMut(&str, &[u8])>;
-
-/// A file the host finished reading for the request `id` from [`SlideApp::begin_external_file`].
-#[derive(Clone, Debug)]
-pub struct InboxFile {
-    /// Cancellation identity. A file whose id was cancelled, or never started, is ignored.
-    pub id: u64,
-    pub name: String,
-    pub bytes: Vec<u8>,
-}
-
-/// What the host delivers through [`Inbox`] after an asynchronous read.
-#[derive(Clone, Debug)]
-pub enum InboxEvent {
-    File(InboxFile),
-    /// The picker was dismissed or the file could not be read. `id` will not be applied.
-    Cancelled {
-        id: u64,
-    },
-}
-
-/// Files delivered asynchronously by the host (web file picker, dropped files).
-pub type Inbox = std::sync::Arc<std::sync::Mutex<Vec<InboxEvent>>>;
-
-/// Platform services injected by the host (desktop or web).
+/// Optional services supplied by an embedding application.
 #[derive(Default)]
 pub struct Services {
-    /// Optional host identity; contributor and model credits remain available.
+    /// Identity shown in this window.
     pub branding: Option<crate::Branding>,
-    /// Browser-owned presenter popup; absent on native hosts.
-    pub presenter: Option<Box<dyn crate::presenter::Host>>,
-    /// Open-file dialog for a purpose (`open`, `picture`, `audio`, `video`) → path.
-    pub pick_open: Option<PickFn>,
-    /// Save dialog with a suggested name → path.
-    pub pick_save: Option<PickFn>,
-    /// Asynchronous save dialog with a suggested name (`save_dialog` is preferred over
-    /// `pick_save` when set).
+    /// Appearance on first launch. Saved or migrated preferences take precedence.
+    pub initial_brightness: Option<crate::Brightness>,
+    /// Native save picker, preferred over the platform file picker when supplied.
     pub save_dialog: Option<SaveDialogFn>,
+    /// Synchronous save picker used when the asynchronous picker is absent.
+    pub pick_save: Option<PickFn>,
+    /// Native path reader installed by [`crate::SlideApp::new_embedded`].
     pub read: Option<ReadFn>,
+    /// Native path writer installed by [`crate::SlideApp::new_embedded`].
     pub write: Option<WriteFn>,
-    /// Asynchronous open dialog (web). The callback receives the purpose and the request id
-    /// from [`SlideApp::begin_external_file`]; the chosen file arrives through `inbox`.
-    pub open_async: Option<OpenAsyncFn>,
-    /// Hand bytes to the user as a named file (browser download).
-    pub download: Option<DownloadFn>,
-    pub inbox: Option<Inbox>,
-    /// Image on the system clipboard (PNG bytes), when the host can read one.
-    pub clipboard_image: Option<Box<dyn FnMut() -> Option<Vec<u8>>>>,
-    /// HTML on the system clipboard (Pages, Keynote, and other apps that write `public.html`).
-    pub clipboard_html: Option<Box<dyn FnMut() -> Option<String>>>,
-    /// Put HTML and its plain-text alternative on the system clipboard. `true` when it landed.
-    pub clipboard_set_html: Option<Box<dyn FnMut(&str, &str) -> bool>>,
-    /// Audio output for media playback (cpal on desktop); without one media plays silently.
-    pub audio_out: Option<Box<dyn deckcraft_media::AudioOut>>,
+    /// Presenter popup link; absent on native hosts.
+    pub presenter: Option<Box<dyn craft::web_host::link::WindowLink>>,
 }
 
 impl Services {

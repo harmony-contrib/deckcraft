@@ -12,14 +12,14 @@ pub struct Branding {
 
 pub(crate) fn text<'a>(branding: Option<&Branding>, text: &'a str) -> Cow<'a, str> {
     match branding {
-        Some(branding) => Cow::Owned(text.replace("DeckCraft", branding.name)),
-        None => Cow::Borrowed(text),
+        Some(branding) if text.contains("DeckCraft") => Cow::Owned(text.replace("DeckCraft", branding.name)),
+        _ => Cow::Borrowed(text),
     }
 }
 
 impl crate::SlideApp {
     pub fn display_name(&self) -> &'static str {
-        self.services.branding.map_or("DeckCraft", |brand| brand.name)
+        self.services.branding.map_or(crate::flavor::app_name(), |brand| brand.name)
     }
 
     /// Document title for the header and the embedding host's native window.
@@ -48,13 +48,34 @@ impl Branding {
     }
 }
 
-pub(crate) fn paint_logo(ui: &egui::Ui, rect: egui::Rect, branding: Option<Branding>) {
-    if let Some(branding) = branding {
-        if let Some(texture) = branding.texture(ui.ctx()) {
-            ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+impl crate::SlideApp {
+    /// Draw the configured app mark at the current surface's icon size.
+    pub(crate) fn brand_mark(&self, ui: &mut egui::Ui, size: craft::ui::display::PictureSize) {
+        #[cfg(feature = "upstream-branding")]
+        use craft::ui::contract::Show as _;
+        if let Some(brand) = self.services.branding {
+            brand.show_icon(
+                ui,
+                match size {
+                    craft::ui::display::PictureSize::Icon => 20.0,
+                    _ => 48.0,
+                },
+            );
+        } else {
+            #[cfg(feature = "upstream-branding")]
+            craft::ui::display::Picture::svg(self.display_name(), crate::branding::MARK).extent(size).show(ui);
         }
-    } else {
-        crate::dialogs::paint_logo(ui.painter(), rect);
+    }
+}
+
+#[cfg(feature = "upstream-branding")]
+pub(crate) const MARK: &[u8] = include_bytes!("../../../assets/app-icon/deckcraft-mark.svg");
+
+impl Branding {
+    pub(crate) fn show_icon(self, ui: &mut egui::Ui, side: f32) {
+        if let Some(icon) = self.texture(ui.ctx()) {
+            ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::Vec2::splat(side)).alt_text(self.name));
+        }
     }
 }
 
@@ -63,16 +84,18 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use super::*;
-    use crate::{Services, SlideApp};
-    use egui_kittest::{Harness, kittest::Queryable};
+    use crate::Services;
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
 
     const BRAND: Branding = Branding { name: "Deckune", icon_png: b"invalid PNG", attribution: "Powered by DeckCraft" };
 
     #[test]
     fn host_identity_preserves_upstream_defaults_and_document_titles() {
-        let mut app = SlideApp::new(deckcraft_engine::Session::new(), Services::default());
-        assert_eq!(app.display_name(), "DeckCraft");
-        assert_eq!(app.window_title(), "DeckCraft");
+        let mut harness = crate::test_harness::harness(deckcraft_engine::Session::new(), Services::default());
+        let app = harness.state_mut();
+        assert_eq!(app.display_name(), crate::flavor::app_name());
+        assert_eq!(app.window_title(), crate::flavor::app_name());
         app.services.branding = Some(BRAND);
         assert_eq!(app.window_title(), "Deckune");
         app.session = deckcraft_engine::Session::with_new();
@@ -104,25 +127,18 @@ mod tests {
     fn branded_about_keeps_contributor_tabs() {
         let png = deckcraft_render::Image { width: 1, height: 1, pixels: vec![30, 130, 100, 255] }.to_png();
         let branding = Branding { icon_png: Box::leak(png.into_boxed_slice()), ..BRAND };
-        let mut app = SlideApp::new(deckcraft_engine::Session::new(), Services { branding: Some(branding), ..Default::default() });
-        app.dialog = Some(crate::dialogs::Dialog::new("about"));
-        let mut harness = Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
-            |ui, app: &mut SlideApp| {
-                app.logic(ui.ctx());
-                app.ui(ui);
-            },
-            app,
-        );
+        let mut harness = crate::test_harness::harness(deckcraft_engine::Session::new(), Services { branding: Some(branding), ..Default::default() });
+        harness.state_mut().run("app.about", serde_json::json!({})).unwrap();
         harness.run_steps(4);
-        harness.get_by_label("About Deckune");
+        harness.get_by_role_and_label(Role::Dialog, "About Deckune");
         harness.get_by_label(BRAND.attribution);
         harness.get_by_label("Contributors").click();
         harness.run_steps(3);
-        assert_eq!(harness.state().dialog.as_ref().unwrap().fields.get("tab").map(String::as_str), Some("contributors"));
-        harness.get_by_label("Models").click();
+        assert_eq!(crate::dialogs::inspect(&harness.ctx)[0]["fields"]["tab"], "contributors");
+        harness.get_by_role_and_label(Role::Tab, "Models").click();
         harness.run_steps(3);
-        assert_eq!(harness.state().dialog.as_ref().unwrap().fields.get("tab").map(String::as_str), Some("models"));
-        harness.get_by_label("About").click();
+        assert_eq!(crate::dialogs::inspect(&harness.ctx)[0]["fields"]["tab"], "models");
+        harness.get_by_role_and_label(Role::Tab, "About").click();
         harness.run_steps(3);
         harness.get_by_label(BRAND.attribution);
         // Optional local visual verification without committing a screenshot or requiring a GPU in CI.
