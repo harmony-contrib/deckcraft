@@ -2406,3 +2406,98 @@ fn comments_pane_keeps_its_width_and_resizes() {
     let wide = drag(&mut h, -150.0);
     assert!(wide > narrow + 140.0, "dragging left widens the pane: {narrow} -> {wide}");
 }
+
+#[test]
+fn async_save_dialog_handles_save_as_exports_cancel_and_error() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::sync::mpsc;
+
+    use crate::SaveDialogAnswer;
+
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+    let sender: Rc<RefCell<Option<mpsc::Sender<SaveDialogAnswer>>>> = Rc::default();
+    let asked_log = Rc::clone(&asked);
+    let sender_slot = Rc::clone(&sender);
+    let services = Services {
+        save_dialog: Some(Box::new(move |suggested: &str| {
+            asked_log.borrow_mut().push(suggested.to_string());
+            let (tx, rx) = mpsc::channel();
+            *sender_slot.borrow_mut() = Some(tx);
+            rx
+        })),
+        ..Default::default()
+    };
+
+    let dir = std::env::temp_dir().join(format!("deckcraft-async-save-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(std::fs::create_dir_all(&dir).is_ok());
+
+    let mut session = Session::with_new();
+    let _ = session.execute("slide.add", &json!({}));
+    let mut app = SlideApp::new(session, services);
+    let ctx = egui::Context::default();
+
+    // 1. Async Save As does not block before answer, then saves on poll.
+    app.save_as_dialog("deckcraft");
+    assert!(app.services.has_save_picker());
+    assert_eq!(asked.borrow().as_slice(), ["Presentation1.deckcraft"]);
+    app.logic(&ctx);
+    assert!(app.session.active().and_then(|d| d.path.as_ref()).is_none());
+
+    // Duplicate save dialog request is rejected cleanly while open.
+    assert!(!app.export_as("pdf", json!({})));
+    assert!(app.status.as_ref().is_some_and(|(s, _)| s.contains("already open")));
+
+    let deck_path = dir.join("SavedDeck.deckcraft");
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(Some(deck_path.to_string_lossy().into_owned())));
+    }
+    app.logic(&ctx);
+    assert_eq!(app.session.active().and_then(|d| d.path.as_deref()), Some(deck_path.to_string_lossy().as_ref()));
+
+    // 2. pngAll preserves `all: true` and writes per-slide images when answered.
+    assert!(app.export_as("pngAll", json!({})));
+    let png_base = dir.join("SlidesOut.png");
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(Some(png_base.to_string_lossy().into_owned())));
+    }
+    app.logic(&ctx);
+    assert!(dir.join("SlidesOut1.png").exists() || dir.join("SlidesOut_1.png").exists() || png_base.exists());
+
+    // 3. Export with `extra` (PDF) and `.pptx` export stay distinct from Save As.
+    assert!(app.export_as("pdf", json!({"includeNotes": true})));
+    let pdf_path = dir.join("Out.pdf");
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(Some(pdf_path.to_string_lossy().into_owned())));
+    }
+    app.logic(&ctx);
+    assert!(pdf_path.exists());
+
+    assert!(app.export_as("pptx", json!({})));
+    assert_eq!(asked.borrow().last().map(String::as_str), Some("SavedDeck.pptx"));
+    let pptx_path = dir.join("Exported.pptx");
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(Some(pptx_path.to_string_lossy().into_owned())));
+    }
+    app.logic(&ctx);
+    assert!(pptx_path.exists());
+    // Exporting a copy leaves the active presentation bound to its .deckcraft path.
+    assert_eq!(app.session.active().and_then(|d| d.path.as_deref()), Some(deck_path.to_string_lossy().as_ref()));
+
+    // 4. Cancel and error paths clear state cleanly.
+    assert!(app.export_as("pdf", json!({})));
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Ok(None));
+    }
+    app.logic(&ctx);
+
+    assert!(app.export_as("pdf", json!({})));
+    if let Some(tx) = sender.borrow_mut().take() {
+        let _ = tx.send(Err("picker permission denied".into()));
+    }
+    app.logic(&ctx);
+    assert!(app.status.as_ref().is_some_and(|(s, _)| s.contains("picker permission denied")));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

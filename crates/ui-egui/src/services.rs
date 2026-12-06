@@ -1,8 +1,17 @@
+use std::sync::mpsc::Receiver;
+
 pub type ReadFn = Box<dyn Fn(&str) -> Result<Vec<u8>, String>>;
 
 pub type WriteFn = Box<dyn FnMut(&str, &[u8]) -> Result<(), String>>;
 
 pub type PickFn = Box<dyn FnMut(&str) -> Option<String>>;
+
+/// Answer delivered by an asynchronous host save dialog: chosen path (`Some`), cancel (`None`),
+/// or an error message (`Err`).
+pub type SaveDialogAnswer = Result<Option<String>, String>;
+
+/// Asynchronous save dialog (`suggested` filename -> receiver polled once per frame).
+pub type SaveDialogFn = Box<dyn FnMut(&str) -> Receiver<SaveDialogAnswer>>;
 
 /// `(purpose, request id)`. The host shows a picker and later pushes an [`InboxEvent`]
 /// carrying that same id. Completing a cancelled or unknown id does nothing: the file is
@@ -44,6 +53,9 @@ pub struct Services {
     pub pick_open: Option<PickFn>,
     /// Save dialog with a suggested name → path.
     pub pick_save: Option<PickFn>,
+    /// Asynchronous save dialog with a suggested name (`save_dialog` is preferred over
+    /// `pick_save` when set).
+    pub save_dialog: Option<SaveDialogFn>,
     pub read: Option<ReadFn>,
     pub write: Option<WriteFn>,
     /// Asynchronous open dialog (web). The callback receives the purpose and the request id
@@ -60,4 +72,10 @@ pub struct Services {
     pub clipboard_set_html: Option<Box<dyn FnMut(&str, &str) -> bool>>,
     /// Audio output for media playback (cpal on desktop); without one media plays silently.
     pub audio_out: Option<Box<dyn deckcraft_media::AudioOut>>,
+}
+
+impl Services {
+    pub(crate) fn has_save_picker(&self) -> bool {
+        self.save_dialog.is_some() || self.pick_save.is_some()
+    }
 }

@@ -2,6 +2,61 @@ use super::{
     FilePlace, FilePurpose, FileTarget, InboxEvent, LocatedPlace, PendingFile, RECENT_MAX, SlideApp, Target, UiRequest, Value, ViewMode, dialogs,
     json, media,
 };
+use crate::SaveDialogAnswer;
+use std::sync::mpsc::{Receiver, TryRecvError};
+
+pub(crate) struct PendingSaveDialog {
+    rx: Receiver<SaveDialogAnswer>,
+    on_pick: Box<dyn FnOnce(&mut SlideApp, String)>,
+}
+
+impl SlideApp {
+    fn start_save_dialog(&mut self, suggested: &str, on_pick: impl FnOnce(&mut SlideApp, String) + 'static) -> bool {
+        let Some(dialog) = self.services.save_dialog.as_mut() else { return false };
+        if self.pending_save_dialog.is_some() {
+            self.set_status("A save dialog is already open.");
+            return false;
+        }
+        let rx = dialog(suggested);
+        self.pending_save_dialog = Some(PendingSaveDialog { rx, on_pick: Box::new(on_pick) });
+        true
+    }
+
+    pub(crate) fn poll_save_dialog(&mut self) {
+        let Some(pending) = self.pending_save_dialog.take() else { return };
+        match pending.rx.try_recv() {
+            Ok(Ok(Some(path))) => (pending.on_pick)(self, path),
+            Ok(Ok(None)) | Err(TryRecvError::Disconnected) => {}
+            Ok(Err(error)) => self.set_status(error),
+            Err(TryRecvError::Empty) => self.pending_save_dialog = Some(pending),
+        }
+    }
+
+    fn finish_export(&mut self, path: String, format: &str, all: bool, extra: Value) -> bool {
+        let mut params = json!({"path": path, "format": format, "all": all});
+        if let (Some(o), Some(x)) = (params.as_object_mut(), extra.as_object()) {
+            o.extend(x.clone());
+        }
+        match self.run("file.export", params) {
+            Ok(_) => {
+                self.set_status(format!("Exported {path}"));
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn finish_save_as(&mut self, path: String) {
+        match self.session.execute("file.saveAs", &json!({"path": path})) {
+            Ok(_) => {
+                self.set_status(format!("Saved {path}"));
+                self.ui.recent.retain(|p| *p != path);
+                self.ui.recent.insert(0, path);
+            }
+            Err(e) => self.set_status(e.to_string()),
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct PrintPreviews(Vec<std::path::PathBuf>);
@@ -204,19 +259,15 @@ impl SlideApp {
             }
         };
         let suggested = self.suggested_name(ext);
+        if self.services.save_dialog.is_some() {
+            let format = format.to_owned();
+            return self.start_save_dialog(&suggested, move |app, path| {
+                let _ = app.finish_export(path, &format, all, extra);
+            });
+        }
         if let Some(pick) = self.services.pick_save.as_mut() {
             let Some(path) = pick(&suggested) else { return false };
-            let mut params = json!({"path": path, "format": format, "all": all});
-            if let (Some(o), Some(x)) = (params.as_object_mut(), extra.as_object()) {
-                o.extend(x.clone());
-            }
-            return match self.run("file.export", params) {
-                Ok(_) => {
-                    self.set_status(format!("Exported {path}"));
-                    true
-                }
-                Err(_) => false,
-            };
+            return self.finish_export(path, format, all, extra);
         }
         let Some(doc) = self.session.active().map(|d| d.doc.clone()) else { return false };
         let bytes = match format {
@@ -262,7 +313,7 @@ impl SlideApp {
     pub fn print_pdf(&mut self, params: Value) -> bool {
         let Some((title, doc)) = self.session.active().map(|d| (d.title(), d.doc.clone())) else { return false };
         let mut params = if params.is_object() { params } else { json!({}) };
-        if self.services.pick_save.is_none() {
+        if !self.services.has_save_picker() {
             // Web: the browser hands the PDF to the user.
             let bytes = deckcraft_engine::cmd::file::pdf_bytes(&doc, &params);
             return self.download(&format!("{title}.pdf"), bytes);
@@ -451,16 +502,11 @@ impl SlideApp {
         let name = self.session.active().map(|d| d.title()).unwrap_or_else(|| "Presentation".into());
         let ext = if format == "pptx" { "pptx" } else { "deckcraft" };
         let suggested = format!("{name}.{ext}");
-        if let Some(pick) = self.services.pick_save.as_mut() {
+        if self.services.save_dialog.is_some() {
+            let _ = self.start_save_dialog(&suggested, SlideApp::finish_save_as);
+        } else if let Some(pick) = self.services.pick_save.as_mut() {
             if let Some(path) = pick(&suggested) {
-                match self.session.execute("file.saveAs", &json!({"path": path})) {
-                    Ok(_) => {
-                        self.set_status(format!("Saved {path}"));
-                        self.ui.recent.retain(|p| *p != path);
-                        self.ui.recent.insert(0, path);
-                    }
-                    Err(e) => self.set_status(e.to_string()),
-                }
+                self.finish_save_as(path);
             }
         } else if let Some(dl) = self.services.download.as_mut()
             && let Some(d) = self.session.active()
