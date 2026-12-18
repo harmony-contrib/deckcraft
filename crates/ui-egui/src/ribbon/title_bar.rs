@@ -23,8 +23,13 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut egui::Ui, _cx: &mut BodyCx<'_>) {
     };
     let dark = app.ui.brightness == crate::state::Brightness::Dark;
     let mut switch_appearance = false;
-    // The bar under the OS frame still carries the document's title, centred.
-    TitleBar::new().title_when_native().show_titled(
+    // On desktop native frames the bar under the OS frame still carries the document's title,
+    // centred. On OpenHarmony, the native OS title bar directly above already shows the window
+    // title, so omit `.title_when_native()` while keeping QAT and presentation actions compact.
+    let bar = TitleBar::new();
+    #[cfg(not(target_env = "ohos"))]
+    let bar = bar.title_when_native();
+    bar.show_titled(
         ui,
         title,
         |ui, _| super::qat::bar(app, ui),
