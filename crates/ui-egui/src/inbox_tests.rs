@@ -200,3 +200,24 @@ fn a_closed_or_cancelled_request_does_not_insert_into_the_active_document() {
     let status = app.status.as_ref().map(|(t, _)| t.as_str()).unwrap_or("");
     assert!(status.contains("closed"), "{status}");
 }
+
+/// A one-slide presentation in the PowerPoint format, to open from bytes.
+fn pptx() -> Vec<u8> {
+    let s = Session::with_new();
+    deckcraft_engine::cmd::file::save_bytes(&s.doc().unwrap().doc, "pptx").unwrap()
+}
+
+/// #11/#12: a presentation dropped or picked with its path joins Recent; content the platform
+/// handed over without a path (a browser transfer) leaves Recent as it was.
+#[test]
+fn open_from_bytes_records_recent_when_path_known() {
+    let (mut h, _files) = setup();
+    let app = h.state_mut();
+    let path = "/tmp/from-bytes.pptx";
+    app.open_or_insert_file("from-bytes.pptx", pptx(), Some(path));
+    assert_eq!(app.ui.recent.first().map(String::as_str), Some(path), "the opened presentation is first in Recent");
+
+    let recent = app.ui.recent.clone();
+    app.open_or_insert_file("pathless.pptx", pptx(), None);
+    assert_eq!(app.ui.recent, recent, "bytes with no path leave Recent alone");
+}

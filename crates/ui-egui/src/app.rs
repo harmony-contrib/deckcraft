@@ -607,20 +607,26 @@ impl SlideApp {
                 }
                 Intake::Dropped { files, .. } => {
                     for file in files {
-                        let bytes = match (file.bytes, file.path) {
-                            (Some(bytes), _) => Ok(bytes.to_vec()),
-                            (None, Some(path)) => match path.to_str() {
-                                Some(path) => deckcraft_engine::io::read_file_with(
-                                    path,
-                                    |path| self.host.files().read_metadata(std::path::Path::new(path)).map_err(|error| error.to_string()),
-                                    |path| self.host.files().read(std::path::Path::new(path)).map_err(|error| error.to_string()),
-                                ),
-                                None => Err("The dropped file path is not valid Unicode".into()),
-                            },
-                            (None, None) => Err("The dropped file has no readable content".into()),
+                        let (bytes, source) = match (file.bytes, file.path) {
+                            (Some(bytes), path) => (Ok(bytes.to_vec()), path),
+                            (None, Some(path)) => (
+                                match path.to_str() {
+                                    Some(path) => deckcraft_engine::io::read_file_with(
+                                        path,
+                                        |path| self.host.files().read_metadata(std::path::Path::new(path)).map_err(|error| error.to_string()),
+                                        |path| self.host.files().read(std::path::Path::new(path)).map_err(|error| error.to_string()),
+                                    ),
+                                    None => Err("The dropped file path is not valid Unicode".into()),
+                                },
+                                Some(path),
+                            ),
+                            (None, None) => (Err("The dropped file has no readable content".into()), None),
                         };
                         match bytes {
-                            Ok(bytes) => self.open_or_insert_bytes(&file.name, bytes),
+                            Ok(bytes) => {
+                                let source = source.as_deref().and_then(|path| path.to_str());
+                                self.open_or_insert_file(&file.name, bytes, source);
+                            }
                             Err(error) => self.set_status(error),
                         }
                     }
