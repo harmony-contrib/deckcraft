@@ -557,10 +557,17 @@ impl SlideApp {
         }
     }
 
-    /// Apply a drop at the place captured by the pass that receives its bytes.
+    /// Apply a drop at the place captured by the pass that receives its bytes. The bytes came with no native path
+    /// (a browser drop or transferred content), so nothing is recorded as recent.
     pub(crate) fn open_or_insert_bytes(&mut self, name: &str, bytes: Vec<u8>) {
+        self.open_or_insert_file(name, bytes, None);
+    }
+
+    /// Apply bytes read from `source` (a dropped or picked file's path when the platform gave one): a file that opens
+    /// as a presentation from it is recorded in Recent.
+    pub(crate) fn open_or_insert_file(&mut self, name: &str, bytes: Vec<u8>, source: Option<&str>) {
         let target = self.capture_file_target();
-        self.apply_external_file(FileOperation::Apply(purpose_of("drop")), target, name, &bytes);
+        self.apply_external_file(FileOperation::Apply(purpose_of("drop")), target, name, &bytes, source);
     }
 
     fn capture_file_target(&self) -> FileTarget {
@@ -613,7 +620,9 @@ impl SlideApp {
         }
     }
 
-    fn apply_external_file(&mut self, operation: FileOperation, target: FileTarget, name: &str, bytes: &[u8]) {
+    /// Apply an external file to `target`. `source` is the native path the bytes were read from, when the platform gave
+    /// one: a presentation that opens from it is recorded in Recent (#11).
+    fn apply_external_file(&mut self, operation: FileOperation, target: FileTarget, name: &str, bytes: &[u8], source: Option<&str>) {
         let (cmd, mut params, picture) = match operation {
             FileOperation::Apply(purpose) => {
                 let cmd = match command_for(purpose, name, bytes) {
@@ -656,7 +665,15 @@ impl SlideApp {
         match result {
             Err(e) if cmd == "file.openBytes" => self.notify(e),
             Err(e) => self.set_status(e),
-            Ok(()) => {}
+            Ok(()) => {
+                // A presentation the user dropped or picked from `source` joins Recent, as one opened through
+                // `open_path` does. Bytes with no path (a browser transfer) leave the list as it was.
+                if cmd == "file.openBytes"
+                    && let Some(source) = source
+                {
+                    self.note_recent(source);
+                }
+            }
         }
         self.drain_requests();
     }
@@ -809,7 +826,7 @@ impl SlideApp {
                         self.open_path_in_background(&name);
                     } else {
                         match self.host.files().read(&path) {
-                            Ok(bytes) => self.apply_external_file(pending.operation.clone(), pending.target, &name, &bytes),
+                            Ok(bytes) => self.apply_external_file(pending.operation.clone(), pending.target, &name, &bytes, Some(&name)),
                             Err(e) => self.set_status(e.to_string()),
                         }
                     }
@@ -817,7 +834,8 @@ impl SlideApp {
             }
             Picked::Contents(files) => {
                 for (name, bytes) in files {
-                    self.apply_external_file(pending.operation.clone(), pending.target, &name, &bytes);
+                    // Contents carry no reopenable path.
+                    self.apply_external_file(pending.operation.clone(), pending.target, &name, &bytes, None);
                 }
             }
             Picked::Failed(e) | Picked::Unavailable(e) => self.set_status(e),
